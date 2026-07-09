@@ -122,7 +122,7 @@ class FileDeleteAction extends DeleteAction {
 			$request->getCheck( 'wpDeleteTalk' )
 		);
 
-		if ( !$status->isGood() ) {
+		if ( !$status->isOK() ) {
 			$outputPage->setPageTitleMsg(
 				$this->msg( 'cannotdelete-title' )->plaintextParams( $title->getPrefixedText() )
 			);
@@ -132,8 +132,19 @@ class FileDeleteAction extends DeleteAction {
 					$context->msg( $msg )->parse()
 				) );
 			}
-		}
-		if ( $status->isOK() ) {
+		} else {
+			if ( !$status->isGood() ) {
+				// Show warnings for partial success (e.g. page deleted but talk page not found)
+				$outputPage->setPageTitleMsg(
+					$this->msg( 'cannotdelete-title' )->plaintextParams( $title->getPrefixedText() )
+				);
+				$outputPage->addModuleStyles( 'mediawiki.codex.messagebox.styles' );
+				foreach ( $status->getMessages() as $msg ) {
+					$outputPage->addHTML( Html::warningBox(
+						$context->msg( $msg )->parse()
+					) );
+				}
+			}
 			$outputPage->setPageTitleMsg( $context->msg( 'actioncomplete' ) );
 			$outputPage->addHTML( $this->prepareMessage( 'filedelete-success' ) );
 			// Return to the main page if we just deleted all versions of the

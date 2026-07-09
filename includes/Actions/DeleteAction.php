@@ -228,6 +228,18 @@ class DeleteAction extends FormAction {
 			if ( !$status->isGood() ) {
 				$this->showLogEntries();
 			}
+
+			$expiry = $this->getRequest()->getText( 'wpWatchlistExpiry' );
+
+			if ( $context->getConfig()->get( MainConfigNames::WatchlistExpiry ) && $expiry !== '' ) {
+				$expiry = ExpiryDef::normalizeExpiry( $expiry, TS::ISO_8601 );
+			} else {
+				$expiry = null;
+			}
+			$this->watchlistManager->setWatch(
+				$request->getCheck( 'wpWatch' ), $context->getAuthority(), $title, $expiry
+			);
+
 			$outputPage->returnToMain();
 		} else {
 			$outputPage->setPageTitleMsg(
@@ -244,15 +256,6 @@ class DeleteAction extends FormAction {
 
 			$this->showLogEntries();
 		}
-
-		$expiry = $this->getRequest()->getText( 'wpWatchlistExpiry' );
-
-		if ( $context->getConfig()->get( MainConfigNames::WatchlistExpiry ) && $expiry !== '' ) {
-			$expiry = ExpiryDef::normalizeExpiry( $expiry, TS::ISO_8601 );
-		} else {
-			$expiry = null;
-		}
-		$this->watchlistManager->setWatch( $request->getCheck( 'wpWatch' ), $context->getAuthority(), $title, $expiry );
 	}
 
 	/**

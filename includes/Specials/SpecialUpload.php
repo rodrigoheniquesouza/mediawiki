@@ -339,7 +339,11 @@ class SpecialUpload extends SpecialPage {
 							$page = new WikiFilePage( $title );
 							$page->doPurge();
 						}
-						$this->getOutput()->redirect( $this->mRequest->getText( 'wpDestUrl' ) );
+						// Use the file description page URL instead of the user-supplied wpDestUrl
+						// to prevent open redirect attacks.
+						$this->getOutput()->redirect(
+							$title ? $title->getFullURL() : Title::newMainPage()->getFullURL()
+						);
 						break;
 					case 'Warning':
 						$this->showUploadWarning( UploadBase::unserializeWarnings( $progress['warnings'] ) );
