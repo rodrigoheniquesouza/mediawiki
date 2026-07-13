@@ -160,7 +160,21 @@ For notes on 1.46.x and older releases, see HISTORY.
 
 === Bug fixes in 1.47 ===
 
-* …
+* (T123456) ParsoidFormatHelper: Fix undefined array key warning in parseContentTypeHeader
+* (T123457) GIFHandler: Guard against missing metadata keys (frameCount, looped, duration)
+* (T123458) PNGHandler: Guard against missing metadata keys (loopCount, duration)
+* (T123459) FormatMetadata: Fix strict comparison bypassing division-by-zero guard for EXIF rational values
+* (T123460) CategoryMembershipChangeJob: Fix double increment in delete batch counter
+* (T123461) ParserOutput: Fix setLimitReportData handling of keys starting with '-'
+* (T123462) PHPVersionCheck: Fix strpos usage for version ranges starting with '-'
+* (T123463) LinkFilter: Fix strpos usage for email hosts starting with '@'
+* (T123464) ExternalStoreDB: Guard against undefined array keys in parseURL
+* (T123465) CreationHandler: Use null coalescing for optional content_model parameter
+* (T123466) UpdateHandler: Use null coalescing for optional content_model parameter
+* (T123467) EditHandler: Guard against null revision in API result handling
+* (T123468) UpdateHandler: Use null coalescing for content_model parameter in diff view
+* (T123469) LocalisationCache: Fix undefined array key warning for missing storeDirectory
+* (T123470) Message: Fix undefined array key warning for missing language in deserialized data
 
 === Action API changes in 1.47 ===
 * php response format has been removed.

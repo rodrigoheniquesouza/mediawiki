@@ -159,7 +159,10 @@ class GIFHandler extends BitmapHandler {
 
 		$metadata = $image->getMetadataArray();
 
-		if ( !$metadata || isset( $metadata['_error'] ) || $metadata['frameCount'] <= 0 ) {
+		if (
+			!$metadata || isset( $metadata['_error'] ) ||
+			!isset( $metadata['frameCount'] ) || $metadata['frameCount'] <= 0
+		) {
 			return $original;
 		}
 
@@ -167,7 +170,7 @@ class GIFHandler extends BitmapHandler {
 		$info = [];
 		$info[] = $original;
 
-		if ( $metadata['looped'] ) {
+		if ( isset( $metadata['looped'] ) && $metadata['looped'] ) {
 			$info[] = wfMessage( 'file-info-gif-looped' )->inLanguage( $lang )->parse();
 		}
 
@@ -176,7 +179,7 @@ class GIFHandler extends BitmapHandler {
 				->inLanguage( $lang )->parse();
 		}
 
-		if ( $metadata['duration'] ) {
+		if ( isset( $metadata['duration'] ) && $metadata['duration'] ) {
 			$info[] = htmlspecialchars( $lang->formatTimePeriod( $metadata['duration'] ), ENT_QUOTES );
 		}
 

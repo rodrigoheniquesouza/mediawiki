@@ -407,8 +407,8 @@ class ExternalStoreDB extends ExternalStoreMedium {
 		$path = explode( '/', $url );
 
 		return [
-			$path[2], // cluster
-			$path[3], // id
+			$path[2] ?? '', // cluster
+			$path[3] ?? '', // id
 			$path[4] ?? false // itemID
 		];
 	}

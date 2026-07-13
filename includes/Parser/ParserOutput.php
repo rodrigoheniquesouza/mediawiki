@@ -2312,7 +2312,7 @@ class ParserOutput extends CacheTime implements ContentMetadataCollector {
 			$data = $value;
 		}
 
-		if ( strpos( $key, '-' ) ) {
+		if ( str_contains( $key, '-' ) ) {
 			[ $ns, $name ] = explode( '-', $key, 2 );
 			$this->mLimitReportJSData[$ns][$name] = $data;
 		} else {

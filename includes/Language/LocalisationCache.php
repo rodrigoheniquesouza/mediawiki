@@ -289,7 +289,7 @@ class LocalisationCache {
 	 */
 	public static function getStoreFromConf( array $conf, $fallbackCacheDir ): LCStore {
 		$storeArg = [
-			'directory' => $conf['storeDirectory'] ?: $fallbackCacheDir,
+			'directory' => $conf['storeDirectory'] ?? $fallbackCacheDir,
 		];
 
 		// Custom classes are supported. For core builtins, short names are stable (since 1.23).

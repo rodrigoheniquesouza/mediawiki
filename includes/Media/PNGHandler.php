@@ -149,9 +149,9 @@ class PNGHandler extends BitmapHandler {
 		$info = [];
 		$info[] = $original;
 
-		if ( $metadata['loopCount'] == 0 ) {
+		if ( isset( $metadata['loopCount'] ) && $metadata['loopCount'] == 0 ) {
 			$info[] = wfMessage( 'file-info-png-looped' )->inLanguage( $lang )->parse();
-		} elseif ( $metadata['loopCount'] > 1 ) {
+		} elseif ( isset( $metadata['loopCount'] ) && $metadata['loopCount'] > 1 ) {
 			$info[] = wfMessage( 'file-info-png-repeat' )->numParams( $metadata['loopCount'] )
 				->inLanguage( $lang )->parse();
 		}
@@ -161,7 +161,7 @@ class PNGHandler extends BitmapHandler {
 				->inLanguage( $lang )->parse();
 		}
 
-		if ( $metadata['duration'] ) {
+		if ( isset( $metadata['duration'] ) && $metadata['duration'] ) {
 			$info[] = htmlspecialchars( $lang->formatTimePeriod( $metadata['duration'] ), ENT_QUOTES );
 		}
 
