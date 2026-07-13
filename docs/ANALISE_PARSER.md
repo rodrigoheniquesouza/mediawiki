@@ -1,73 +1,73 @@
-# ANÁLISE DE CÓDIGO - Parser.php
+# CODE ANALYSIS - Parser.php
 
-## 🔴 PROBLEMAS IDENTIFICADOS
+## 🔴 IDENTIFIED PROBLEMS
 
-### God Class (6.557 → 6.724 linhas)
-- [x] `braceSubstitution()`: 388 linhas extraídas para 10 métodos privados
-- [x] `finalizeHeadings()`: 297 linhas extraídas para 2 métodos privados
-- [ ] `handleInternalLinks2()`: 316 linhas - pendente
-- [x] Complexidade ciclomática reduzida no método principal
+### God Class (6,557 → 6,724 lines)
+- [x] `braceSubstitution()`: 388 lines extracted into 10 private methods
+- [x] `finalizeHeadings()`: 297 lines extracted into 2 private methods
+- [ ] `handleInternalLinks2()`: 316 lines - pending
+- [x] Cyclomatic complexity reduced in main method
 
-### Segurança
-- [x] 3 supressões `SecurityCheck-XSS` removidas
-- [x] 1 supressão `SecurityCheck-DoubleEscaped` removida
-- [x] Mecanismo de strip markers documentado como seguro
-- [ ] 1 supressão `SecurityCheck-ReDoS` mantida (falso positivo conhecido)
+### Security
+- [x] 3 `SecurityCheck-XSS` suppressions removed
+- [x] 1 `SecurityCheck-DoubleEscaped` suppression removed
+- [x] Strip marker mechanism documented as safe
+- [ ] 1 `SecurityCheck-ReDoS` suppression kept (known false positive)
 
-### Supressões Phan Remanescentes (13)
-- [ ] 5 `PhanTypeMismatchArgument` - pass-by-ref em hooks
-- [ ] 3 `PhanImpossibleCondition` - condições intencionais
-- [ ] 1 `PhanTypeMismatchReturnNullable` - falso positivo array_shift
-- [ ] 1 `PhanTypeMismatchArgumentNullableInternal` - variável definida
+### Remaining Phan Suppressions (13)
+- [ ] 5 `PhanTypeMismatchArgument` - pass-by-ref in hooks
+- [ ] 3 `PhanImpossibleCondition` - intentional conditions
+- [ ] 1 `PhanTypeMismatchReturnNullable` - false positive array_shift
+- [ ] 1 `PhanTypeMismatchArgumentNullableInternal` - variable defined
 - [ ] 1 `PhanTypeSuspiciousNonTraversableForeach` - __destruct
-- [ ] 1 `PhanRedundantCondition` - propriedade tipada não inicializada
+- [ ] 1 `PhanRedundantCondition` - typed property not initialized
 - [ ] 1 `PhanTypeObjectUnsetDeclaredProperty` - __destruct
 
-## 💡 SOLUÇÕES IMPLEMENTADAS
+## 💡 IMPLEMENTED SOLUTIONS
 
-### 1. Extração de braceSubstitution()
-**Antes:** Método único de 388 linhas com 8 flags booleanas e estado mutável
-**Depois:** Método orquestrador de 75 linhas + 10 métodos privados especializados
+### 1. braceSubstitution() Extraction
+**Before:** Single 388-line method with 8 boolean flags and mutable state
+**After:** 75-line orchestrator + 10 specialized private methods
 
-Métodos criados:
-- `handleBraceSubst()` - Processa SUBST/SAFESUBST
-- `handleBraceVariable()` - Expande variáveis mágicas
+Methods created:
+- `handleBraceSubst()` - Processes SUBST/SAFESUBST
+- `handleBraceVariable()` - Expands magic variables
 - `handleBraceMsgPrefixes()` - MSG/MSGNW/RAW
-- `handleBraceParserFunction()` - Funções parser (#if, #tag, etc.)
-- `handleBraceTemplateResolution()` - Resolução de título e loop check
-- `handleBraceTemplateLoading()` - Carregamento do banco
-- `handleBraceLocalTemplate()` - Templates locais
-- `handleBraceSpecialPage()` - Páginas especiais
-- `handleBraceInterwikiTemplate()` - Transclusão interwiki
-- `handleBraceLoopCheck()` - Detecção de loop infinito
-- `handleBracePostProcessing()` - Pós-processamento
+- `handleBraceParserFunction()` - Parser functions (#if, #tag, etc.)
+- `handleBraceTemplateResolution()` - Title resolution and loop check
+- `handleBraceTemplateLoading()` - Database loading
+- `handleBraceLocalTemplate()` - Local templates
+- `handleBraceSpecialPage()` - Special pages
+- `handleBraceInterwikiTemplate()` - Interwiki transclusion
+- `handleBraceLoopCheck()` - Infinite loop detection
+- `handleBracePostProcessing()` - Post-processing
 
-### 2. Extração de finalizeHeadings()
-**Antes:** Método único de 297 linhas
-**Depois:** Método orquestrador de 60 linhas + 2 métodos privados
+### 2. finalizeHeadings() Extraction
+**Before:** Single 297-line method
+**After:** 60-line orchestrator + 2 private methods
 
-Métodos criados:
-- `finalizeSingleHeading()` - Processa um heading individual
-- `finalizeHeadingToc()` - Finaliza TOC e monta seções
+Methods created:
+- `finalizeSingleHeading()` - Processes individual heading
+- `finalizeHeadingToc()` - Finalizes TOC and assembles sections
 
-### 3. Segurança
-- Supressões XSS removidas com documentação de segurança inline
-- Flags de resultado sincronizadas corretamente entre métodos
+### 3. Security
+- XSS suppressions removed with inline security documentation
+- Result flags properly synchronized between methods
 
-## 🧪 TESTES REQUERIDOS
-- [x] Testes existentes de Parser (ParserMethodsTest, ParserTest)
-- [ ] Testes unitários para métodos extraídos
-- [ ] Teste de regressão para braceSubstitution()
-- [ ] Teste de regressão para finalizeHeadings()
+## 🧪 REQUIRED TESTS
+- [x] Existing Parser tests (ParserMethodsTest, ParserTest)
+- [ ] Unit tests for extracted methods
+- [ ] Regression test for braceSubstitution()
+- [ ] Regression test for finalizeHeadings()
 
-## 📊 MÉTRICAS
+## 📊 METRICS
 
-| Métrica | Antes | Depois | Meta |
-|---------|-------|--------|------|
-| Linhas braceSubstitution() | 388 | 75 | <100 |
-| Linhas finalizeHeadings() | 297 | 60 | <100 |
-| Complexidade ciclomática braceSubstitution() | ~30 | ~8 | <10 |
-| Supressões SecurityCheck-XSS | 2 | 0 | 0 |
-| Supressões SecurityCheck-DoubleEscaped | 1 | 0 | 0 |
-| Supressões SecurityCheck-ReDoS | 1 | 1 | 0 |
-| Total métodos privados extraídos | 0 | 13 | - |
+| Metric | Before | After | Target |
+|--------|--------|-------|--------|
+| braceSubstitution() lines | 388 | 75 | <100 |
+| finalizeHeadings() lines | 297 | 60 | <100 |
+| braceSubstitution() complexity | ~30 | ~8 | <10 |
+| SecurityCheck-XSS suppressions | 2 | 0 | 0 |
+| SecurityCheck-DoubleEscaped | 1 | 0 | 0 |
+| SecurityCheck-ReDoS | 1 | 1 | 0 |
+| Private methods extracted | 0 | 13 | - |
