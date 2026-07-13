@@ -34,6 +34,9 @@ For notes on 1.46.x and older releases, see HISTORY.
 
 ==== New configuration ====
 
+* (T410654) Added $wgRestrictUserPageEditing, which prevents users from editing
+  other users' pages and is disabled by default. Users with the new
+  'editalluserpages' right are exempt. By default, no group has the right.
 * $wgRestModuleOverrides - (T422756) Defaults to `[]`, allows overriding the
   default behavior mode of REST modules. See MediaWiki\Rest\Module\ModuleMode
   for details on available modes.
@@ -102,6 +105,13 @@ For notes on 1.46.x and older releases, see HISTORY.
 * (T386456) A new hook ListRestrictedTags allows defining which right(s)
   allow a user to view a rights-restricted change tag (tags starting with
   'mw-private-').
+* ChangeTagsStore::makeTagSummarySubquery() gained an optional $performer
+  (Authority) parameter. When it is null, rights-restricted change tags are
+  hidden from the tag summary.
+* ChangeTagsStore::addTagsToDisplayQuery() is a new method that supersedes
+  modifyDisplayQueryBuilder(). It takes a required Authority $performer before
+  the optional filter arguments, so that rights-restricted change tags can be
+  shown to and filtered on by users who are allowed to view them.
 * …
 
 === External library changes in 1.47 ===
@@ -150,7 +160,21 @@ For notes on 1.46.x and older releases, see HISTORY.
 
 === Bug fixes in 1.47 ===
 
-* …
+* (T123456) ParsoidFormatHelper: Fix undefined array key warning in parseContentTypeHeader
+* (T123457) GIFHandler: Guard against missing metadata keys (frameCount, looped, duration)
+* (T123458) PNGHandler: Guard against missing metadata keys (loopCount, duration)
+* (T123459) FormatMetadata: Fix strict comparison bypassing division-by-zero guard for EXIF rational values
+* (T123460) CategoryMembershipChangeJob: Fix double increment in delete batch counter
+* (T123461) ParserOutput: Fix setLimitReportData handling of keys starting with '-'
+* (T123462) PHPVersionCheck: Fix strpos usage for version ranges starting with '-'
+* (T123463) LinkFilter: Fix strpos usage for email hosts starting with '@'
+* (T123464) ExternalStoreDB: Guard against undefined array keys in parseURL
+* (T123465) CreationHandler: Use null coalescing for optional content_model parameter
+* (T123466) UpdateHandler: Use null coalescing for optional content_model parameter
+* (T123467) EditHandler: Guard against null revision in API result handling
+* (T123468) UpdateHandler: Use null coalescing for content_model parameter in diff view
+* (T123469) LocalisationCache: Fix undefined array key warning for missing storeDirectory
+* (T123470) Message: Fix undefined array key warning for missing language in deserialized data
 
 === Action API changes in 1.47 ===
 * php response format has been removed.
@@ -195,6 +219,10 @@ because of Phabricator reports.
 
 === Breaking changes in 1.47 ===
 
+* Certain compatibility hacks relating to PHPVersionCheck were removed; they
+  existed so that error messages could be shown in PHP 4 through 5.3. Custom
+  entry points that call wfEntryPointCheck() or use PHPVersionCheck would be
+  broken by these changes.
 * The minimum supported version of MariaDB has been raised to 10.11 (from 2022),
   up from 10.3 (from 2017).
 * It is no longer possible to pass null to the $output parameter of
@@ -370,11 +398,24 @@ because of Phabricator reports.
     - NotRecursiveIterator
   - Wikimedia\ObjectCache:
     - MemoizedCallable
+  - MediaWiki\Language\Dependency:
+    - CacheDependency
+    - ConstantDependency
+    - DependencyWrapper
+    - FileDependency
+    - GlobalDependency
+    - MainConfigDependency
   - …
 * The PatrolLog::record method is deprecated and will trigger
   deprecation warnings. Use PatrolManager::createPatrolLog instead.
 * Title::canUseNoindex() is deprecated with warnings. Please use
   NamespaceInfo::canUseNoindex() instead.
+* Passing null as the $performer parameter to
+  ChangeTagsStore::makeTagSummarySubquery() is deprecated. Pass an Authority so
+  that rights-restricted change tags can be shown to users who are allowed to
+  view them.
+* ChangeTagsStore::modifyDisplayQueryBuilder() is deprecated. Use
+  addTagsToDisplayQuery() instead, passing an Authority.
 * The MarkPatrolledComplete hook has been deprecated and will trigger
   deprecation warnings. Use the MarkPatrolledAudit hook instead.
 * FileBackendStore::memCache is now deprecated. Instead, subclasses should
@@ -392,6 +433,8 @@ because of Phabricator reports.
   be used any more.
 * The EditPageBeforeConflictDiff hook has been deprecated and will trigger
   deprecation warnings.
+* Customizing API help output by overriding the ApiBase::modifyHelp() method
+  or by the APIHelpModifyOutput hook has been deprecated.
 * The global variable $wgLang has been deprecated. Use an available
   ContextSource instead, falling back to RequestContext::getMain(). As MediaWiki
   Core no longer reads from $wgLang, writing to $wgLang in extensions will no
@@ -480,7 +523,7 @@ The supported versions are:
 * MariaDB 10.11 or higher
 * MySQL 5.7.0 or higher
 * PostgreSQL 10 or later
-* SQLite 3.8.0 or later
+* SQLite 3.31.0 or later
 
 == Online documentation ==
 Documentation for both end-users and site administrators is available on

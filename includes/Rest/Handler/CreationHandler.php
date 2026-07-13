@@ -68,7 +68,7 @@ class CreationHandler extends EditHandler {
 		$body = $this->getValidatedBodyArray();
 		$title = $this->getTitleParameter();
 
-		$contentmodel = $body['content_model'] ?: null;
+		$contentmodel = $body['content_model'] ?? null;
 
 		if ( $contentmodel !== null && !$this->contentHandlerFactory->isDefinedModel( $contentmodel ) ) {
 			throw new LocalizedHttpException(

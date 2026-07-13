@@ -336,7 +336,7 @@ class Message implements Stringable, MessageSpecifier, Serializable {
 		}, $data['parameters'] );
 		$this->useDatabase = $data['useDatabase'];
 		// Until MW 1.39, we used 'false' instead of 'null' to indicate the user language (Idbe21afcea)
-		$this->language = $data['language'] ?: null;
+		$this->language = $data['language'] ?? null;
 
 		// Since 1.35, the key 'titlevalue' is set, instead of 'titlestr'.
 		if ( isset( $data['titlevalue'] ) ) {

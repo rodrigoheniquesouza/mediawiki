@@ -103,7 +103,7 @@ class ParsoidFormatHelper {
 		$profileRegex = "#\bprofile=\"(?:$newProfileSyntax|$oldProfileSyntax)(\d+\.\d+\.\d+)\"#";
 		preg_match( $profileRegex, $contentTypeHeader, $m );
 		if ( $m ) {
-			switch ( $m[1] ?: $m[2] ) {
+			switch ( $m[1] ?? $m[2] ) {
 				case 'HTML':
 				case 'html':
 					$format = self::FORMAT_HTML;
