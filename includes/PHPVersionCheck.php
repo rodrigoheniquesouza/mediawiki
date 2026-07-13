@@ -98,7 +98,7 @@ class PHPVersionCheck {
 
 			foreach ( $knownBad as $range ) {
 				// As we don't have composer at this point, we have to do our own version range checking.
-				if ( strpos( $range, '-' ) ) {
+				if ( str_contains( $range, '-' ) ) {
 					$passes = $passes && !(
 						version_compare( PHP_VERSION, trim( strstr( $range, '-', true ) ), '>=' )
 						&& version_compare( PHP_VERSION, trim( substr( strstr( $range, '-', false ), 1 ) ), '<' )
