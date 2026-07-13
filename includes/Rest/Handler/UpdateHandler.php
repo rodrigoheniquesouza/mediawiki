@@ -102,7 +102,7 @@ class UpdateHandler extends EditHandler {
 		$title = $this->getTitleParameter();
 		$baseRevId = $body['latest']['id'] ?? 0;
 
-		$contentmodel = $body['content_model'] ?: null;
+		$contentmodel = $body['content_model'] ?? null;
 
 		if ( $contentmodel !== null && !$this->contentHandlerFactory->isDefinedModel( $contentmodel ) ) {
 			throw new LocalizedHttpException(
@@ -220,7 +220,7 @@ class UpdateHandler extends EditHandler {
 			return [];
 		}
 
-		$model = $body['content_model'] ?: $baseContent->getModel();
+		$model = $body['content_model'] ?? $baseContent->getModel();
 		$contentHandler = $this->contentHandlerFactory->getContentHandler( $model );
 		$newContent = $contentHandler->unserializeContent( $body['source'] );
 

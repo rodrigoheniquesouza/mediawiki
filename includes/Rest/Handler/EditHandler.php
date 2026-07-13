@@ -94,7 +94,7 @@ abstract class EditHandler extends ActionModuleBasedHandler {
 		// This seems wasteful. This is the downside of delegating to the action API module:
 		// if we need additional data in the response, we have to load it.
 		$revision = $this->revisionLookup->getRevisionById( (int)$data['edit']['newrevid'] );
-		$content = $revision->getContent( SlotRecord::MAIN );
+		$content = $revision?->getContent( SlotRecord::MAIN );
 
 		return [
 			'id' => $data['edit']['pageid'],
@@ -109,7 +109,7 @@ abstract class EditHandler extends ActionModuleBasedHandler {
 				'title' => $this->config->get( MainConfigNames::RightsText )
 			],
 			'content_model' => $data['edit']['contentmodel'],
-			'source' => $content->serialize(),
+			'source' => $content ? $content->serialize() : '',
 		];
 	}
 

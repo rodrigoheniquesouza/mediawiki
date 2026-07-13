@@ -2935,300 +2935,57 @@ class Parser {
 	 * @internal
 	 */
 	public function braceSubstitution( array $piece, PPFrame $frame ): string|array {
-		// Flags
-
-		// $text has been filled
 		$found = false;
 		$text = '';
-		// wiki markup in $text should be escaped
 		$nowiki = false;
-		// $text is HTML, armour it against most wikitext transformation
-		// (it still participates in doBlockLevels, language conversion,
-		// and the other steps at the start of ::internalParseHalfParsed)
 		$isHTML = false;
-		// $text is raw HTML, armour it against all wikitext transformation
 		$isRawHTML = false;
-		// Force interwiki transclusion to be done in raw mode not rendered
 		$forceRawInterwiki = false;
-		// $text is a DOM node needing expansion in a child frame
-		$isChildObj = false;
-		// $text is a DOM node needing expansion in the current frame
 		$isLocalObj = false;
 
-		# Title object, where $text came from
 		$title = false;
-
-		# $part1 is the bit before the first |, and must contain only title characters.
-		# Various prefixes will be stripped from it later.
 		$titleWithSpaces = $frame->expand( $piece['title'] );
 		$part1 = trim( $titleWithSpaces );
 		$titleText = false;
 
-		# Original title text preserved for various purposes
 		$originalTitle = $part1;
-
-		# $args is a list of argument nodes, starting from index 0, not including $part1
 		$args = $piece['parts'];
+		$profileSection = null;
+		$sawDeprecatedTemplateEquals = false;
 
-		$profileSection = null; // profile templates
+		$this->handleBraceSubst( $frame, $part1, $titleWithSpaces, $args, $found, $text, $isLocalObj );
 
-		$sawDeprecatedTemplateEquals = false; // T91154
-
-		$isParsoid = $this->mOptions->getUseParsoid();
-
-		# SUBST
-		// @phan-suppress-next-line PhanImpossibleCondition
-		if ( !$found ) {
-			$substMatch = $this->mSubstWords->matchStartAndRemove( $part1 );
-			$part1 = trim( $part1 );
-
-			# Possibilities for substMatch: "subst", "safesubst" or FALSE
-			# Decide whether to expand template or keep wikitext as-is.
-			if ( $this->ot['wiki'] ) {
-				if ( $substMatch === false ) {
-					$literal = true;  # literal when in PST with no prefix
-				} else {
-					$literal = false; # expand when in PST with subst: or safesubst:
-				}
-			} else {
-				if ( $substMatch == 'subst' ) {
-					$literal = true;  # literal when not in PST with plain subst:
-				} else {
-					$literal = false; # expand when not in PST with safesubst: or no prefix
-				}
-			}
-			if ( $literal ) {
-				$text = $frame->virtualBracketedImplode( '{{', '|', '}}', $titleWithSpaces, $args );
-				$isLocalObj = true;
-				$found = true;
-			}
-		}
-
-		# Variables
 		if ( !$found && $args->getLength() == 0 ) {
-			$id = $this->mVariables->matchStartToEnd( $part1 );
-			if ( $id !== false ) {
-				if ( str_contains( $part1, ':' ) ) {
-					wfDeprecatedMsg(
-						'Registering a magic variable with a name including a colon',
-						'1.39', false, false
-					);
-				}
-				$text = $this->expandMagicVariable( $id, $frame );
-				$found = true;
-			}
+			$this->handleBraceVariable( $part1, $found, $text, $frame );
 		}
 
-		# MSG, MSGNW and RAW
 		if ( !$found ) {
-			# Check for MSGNW:
-			$mwMsgnw = $this->magicWordFactory->get( 'msgnw' );
-			if ( $mwMsgnw->matchStartAndRemove( $part1 ) ) {
-				$nowiki = true;
-			} else {
-				# Remove obsolete MSG:
-				$mwMsg = $this->magicWordFactory->get( 'msg' );
-				$mwMsg->matchStartAndRemove( $part1 );
-			}
-
-			# Check for RAW:
-			$mwRaw = $this->magicWordFactory->get( 'raw' );
-			if ( $mwRaw->matchStartAndRemove( $part1 ) ) {
-				$forceRawInterwiki = true;
-			}
+			$this->handleBraceMsgPrefixes( $part1, $nowiki, $forceRawInterwiki );
 		}
 
-		# Parser functions
+		$resultMeta = [];
 		if ( !$found ) {
-			// Allow colon or Japanese double-width colon as arg delimiter
-			if ( preg_match( '/[:：]/u', $part1, $colonMatches, PREG_OFFSET_CAPTURE ) ) {
-				[ $colonStr, $colonPos ] = $colonMatches[0];
-				$func = substr( $part1, 0, $colonPos );
-				$funcArgs = [ trim( substr( $part1, $colonPos + strlen( $colonStr ) ) ) ];
-				$argsLength = $args->getLength();
-				for ( $i = 0; $i < $argsLength; $i++ ) {
-					$funcArgs[] = $args->item( $i );
-				}
-
-				$result = $this->callParserFunction(
-					$frame, $func, $funcArgs, $isParsoid && $piece['lineStart']
-				);
-
-				// Extract any forwarded flags
-				if ( isset( $result['title'] ) ) {
-					$title = $result['title'];
-				}
-				if ( isset( $result['found'] ) ) {
-					$found = $result['found'];
-				}
-				if ( array_key_exists( 'text', $result ) ) {
-					// a string or null
-					$text = $result['text'];
-				}
-				if ( isset( $result['nowiki'] ) ) {
-					$nowiki = $result['nowiki'];
-				}
-				if ( isset( $result['isHTML'] ) ) {
-					$isHTML = $result['isHTML'];
-				}
-				if ( isset( $result['isRawHTML'] ) ) {
-					$isRawHTML = $result['isRawHTML'];
-				}
-				if ( isset( $result['forceRawInterwiki'] ) ) {
-					$forceRawInterwiki = $result['forceRawInterwiki'];
-				}
-				if ( isset( $result['isChildObj'] ) ) {
-					$isChildObj = $result['isChildObj'];
-				}
-				if ( isset( $result['isLocalObj'] ) ) {
-					$isLocalObj = $result['isLocalObj'];
-				}
-			}
-		}
-
-		# Finish mangling title and then check for loops.
-		# Set $title to a Title object and $titleText to the PDBK
-		if ( !$found ) {
-			$ns = NS_TEMPLATE;
-			# Split the title into page and subpage
-			$subpage = '';
-			$relative = Linker::normalizeSubpageLink(
-				$this->getTitle(), $part1, $subpage
+			$this->handleBraceParserFunction(
+				$piece, $frame, $part1, $args,
+				$found, $text, $resultMeta, $this->mOptions->getUseParsoid()
 			);
-			if ( $part1 !== $relative ) {
-				$part1 = $relative;
-				$ns = $this->getTitle()->getNamespace();
-			}
-			$title = Title::newFromText( $part1, $ns );
-			if ( $title ) {
-				$titleText = $title->getPrefixedText();
-				# Check for language variants if the template is not found
-				if ( $this->getTargetLanguageConverter()->hasVariants() && $title->getArticleID() == 0 ) {
-					$this->getTargetLanguageConverter()->findVariantLink( $part1, $title, true );
-				}
-				# Do recursion depth check
-				$limit = $this->mOptions->getMaxTemplateDepth();
-				if ( $frame->depth >= $limit ) {
-					$found = true;
-					$text = '<span class="error">'
-						. wfMessage( 'parser-template-recursion-depth-warning' )
-							->numParams( $limit )->inContentLanguage()->text()
-						. '</span>';
-				}
-			}
 		}
 
-		# Load from database
+		if ( !$found ) {
+			$this->handleBraceTemplateResolution(
+				$part1, $frame, $originalTitle,
+				$title, $titleText, $found, $text
+			);
+		}
+
 		if ( !$found && $title ) {
-			$profileSection = $this->mProfiler->scopedProfileIn( $title->getPrefixedDBkey() );
-			if ( !$title->isExternal() ) {
-				if ( $title->isSpecialPage()
-					&& $this->mOptions->getAllowSpecialInclusion()
-					&& ( $this->ot['html'] || ( $this->useParsoidFragments && $this->ot['pre'] ) )
-				) {
-					$specialPage = $this->specialPageFactory->getPage( $title->getDBkey() );
-					// Pass the template arguments as URL parameters.
-					// "uselang" will have no effect since the Language object
-					// is forced to the one defined in ParserOptions.
-					$pageArgs = [];
-					$argsLength = $args->getLength();
-					for ( $i = 0; $i < $argsLength; $i++ ) {
-						$bits = $args->item( $i )->splitArg();
-						if ( strval( $bits['index'] ) === '' ) {
-							$name = trim( $frame->expand( $bits['name'], PPFrame::STRIP_COMMENTS ) );
-							$value = trim( $frame->expand( $bits['value'] ) );
-							$pageArgs[$name] = $value;
-						}
-					}
-
-					// Create a new context to execute the special page, that is expensive
-					if ( $this->incrementExpensiveFunctionCount() ) {
-						$context = new RequestContext;
-						$context->setTitle( $title );
-						$context->setRequest( new FauxRequest( $pageArgs ) );
-						if ( $specialPage && $specialPage->maxIncludeCacheTime() === 0 ) {
-							$context->setUser( $this->userFactory->newFromUserIdentity( $this->getUserIdentity() ) );
-						} else {
-							// If this page is cached, then we better not be per user.
-							$context->setUser( User::newFromName( '127.0.0.1', false ) );
-						}
-						$context->setLanguage( $this->mOptions->getUserLangObj() );
-						$ret = $this->specialPageFactory->capturePath( $title, $context, $this->getLinkRenderer() );
-						if ( $ret ) {
-							$text = $context->getOutput()->getHTML();
-							$this->mOutput->addOutputPageMetadata( $context->getOutput() );
-							$found = true;
-							$isHTML = true;
-							if ( $specialPage && $specialPage->maxIncludeCacheTime() !== false ) {
-								$this->mOutput->updateRuntimeAdaptiveExpiry(
-									$specialPage->maxIncludeCacheTime()
-								);
-							}
-						}
-					}
-				} elseif ( $this->nsInfo->isNonincludable( $title->getNamespace() ) ) {
-					$found = false; # access denied
-					$this->logger->debug(
-						__METHOD__ .
-						": template inclusion denied for " . $title->getPrefixedDBkey()
-					);
-				} else {
-					[ $text, $title ] = $this->getTemplateDom( $title, $isParsoid && $piece['lineStart'] );
-					if ( $text !== false ) {
-						$found = true;
-						$isChildObj = true;
-						if (
-							$title->getNamespace() === NS_TEMPLATE &&
-							$title->getDBkey() === '=' &&
-							$originalTitle === '='
-						) {
-							// Note that we won't get here if `=` is evaluated
-							// (in the future) as a parser function, nor if
-							// the Template namespace is given explicitly,
-							// ie `{{Template:=}}`.  Only `{{=}}` triggers.
-							$sawDeprecatedTemplateEquals = true; // T91154
-						}
-					}
-				}
-
-				# If the title is valid but undisplayable, make a link to it
-				if ( !$found && ( $this->ot['html'] || $this->ot['pre'] ) ) {
-					$text = "[[:$titleText]]";
-					$found = true;
-				}
-			} elseif ( $title->isTrans() ) {
-				# Interwiki transclusion
-				if ( $this->ot['html'] && !$forceRawInterwiki ) {
-					$text = $this->interwikiTransclude( $title, 'render' );
-					$isHTML = true;
-				} else {
-					$text = $this->interwikiTransclude( $title, 'raw' );
-					# Preprocess it like a template
-					$sol = ( $isParsoid && $piece['lineStart'] ) ? Preprocessor::START_IN_SOL_STATE : 0;
-					$text = $this->preprocessToDom( $text, Preprocessor::DOM_FOR_INCLUSION | $sol );
-					$isChildObj = true;
-				}
-				$found = true;
-			}
-
-			# Do infinite loop check
-			# This has to be done after redirect resolution to avoid infinite loops via redirects
-			if ( !$frame->loopCheck( $title ) ) {
-				$found = true;
-				$text = '<span class="error">'
-					. wfMessage( 'parser-template-loop-warning', $titleText )->inContentLanguage()->text()
-					. '</span>';
-				$this->addTrackingCategory( 'template-loop-category' );
-				$this->mOutput->addWarningMsg(
-					'template-loop-warning',
-					wfEscapeWikiText( $titleText )
-				);
-				$this->logger->debug( __METHOD__ . ": template loop broken at '$titleText'" );
-			}
+			$this->handleBraceTemplateLoading(
+				$frame, $title, $titleText, $originalTitle, $args,
+				$found, $text, $resultMeta, $this->mOptions->getUseParsoid(),
+				$sawDeprecatedTemplateEquals, $profileSection
+			);
 		}
 
-		# If we haven't found text to substitute by now, we're done
-		# Recover the source wikitext and return it
 		if ( !$found ) {
 			$text = $frame->virtualBracketedImplode( '{{', '|', '}}', $titleWithSpaces, $args );
 			if ( $profileSection ) {
@@ -3237,91 +2994,26 @@ class Parser {
 			return [ 'object' => $text ];
 		}
 
-		# Expand DOM-style return values in a child frame
-		if ( $isChildObj ) {
-			# Clean up argument array
-			$newFrame = $frame->newChild( $args, $title );
+		// Sync local flags into $resultMeta for post-processing
+		// These may have been set by handleBraceSubst, handleBraceMsgPrefixes,
+		// or handleBraceParserFunction
+		$resultMeta['isLocalObj'] = $resultMeta['isLocalObj'] ?? $isLocalObj;
+		$resultMeta['nowiki'] = $resultMeta['nowiki'] ?? $nowiki;
+		$resultMeta['isHTML'] = $resultMeta['isHTML'] ?? $isHTML;
+		$resultMeta['isRawHTML'] = $resultMeta['isRawHTML'] ?? $isRawHTML;
+		$resultMeta['forceRawInterwiki'] = $resultMeta['forceRawInterwiki'] ?? $forceRawInterwiki;
 
-			if ( $nowiki ) {
-				$text = $newFrame->expand( $text, PPFrame::RECOVER_ORIG );
-			} elseif ( $titleText !== false && $newFrame->isEmpty() ) {
-				# Expansion is eligible for the empty-frame cache
-				$text = $newFrame->cachedExpand( $titleText, $text );
-			} else {
-				# Uncached expansion
-				$text = $newFrame->expand( $text );
-			}
-		}
-		if ( $isLocalObj && $nowiki ) {
-			$text = $frame->expand( $text, PPFrame::RECOVER_ORIG );
-			$isLocalObj = false;
-		}
+		list( $text, $resultMeta ) = $this->handleBracePostProcessing(
+			$frame, $text, $resultMeta,
+			$title, $titleText, $profileSection,
+			$sawDeprecatedTemplateEquals, $piece, $args,
+			$originalTitle
+		);
 
-		if ( $profileSection ) {
-			$this->mProfiler->scopedProfileOut( $profileSection );
+		if ( $resultMeta['isLocalObj'] ?? false ) {
+			return [ 'object' => $text ];
 		}
-		if (
-			$sawDeprecatedTemplateEquals &&
-			$this->mStripState->unstripBoth( $text ) !== '='
-		) {
-			// T91154: {{=}} is deprecated when it doesn't expand to `=`;
-			// use {{Template:=}} if you must.
-			$this->addTrackingCategory( 'template-equals-category' );
-			$this->mOutput->addWarningMsg( 'template-equals-warning' );
-		}
-
-		# Replace raw HTML by a placeholder
-		if ( $isHTML ) {
-			// @phan-suppress-next-line SecurityCheck-XSS
-			$text = $this->insertStripItem( $text );
-		} elseif ( $isRawHTML ) {
-			$marker = self::MARKER_PREFIX . "-pf-"
-				. sprintf( '%08X', $this->mMarkerIndex++ ) . self::MARKER_SUFFIX;
-			// use 'nowiki' type to protect this from doBlockLevels,
-			// language conversion, etc.
-			// @phan-suppress-next-line SecurityCheck-XSS
-			$this->mStripState->addNoWiki( $marker, $text );
-			$text = $marker;
-		} elseif ( $nowiki && ( $this->ot['html'] || $this->ot['pre'] ) ) {
-			# Escape nowiki-style return values
-			// @phan-suppress-next-line SecurityCheck-DoubleEscaped
-			$text = wfEscapeWikiText( $text );
-		} elseif ( is_string( $text )
-			&& !$piece['lineStart']
-			&& preg_match( '/^(?:{\\||:|;|#|\*)/', $text )
-		) {
-			// T2529: if the template begins with a table or block-level
-			// element, it should be treated as beginning a new line.
-			// This behavior is somewhat controversial.
-			//
-			// T382464: Parsoid sets $piece['lineStart'] at top-level when
-			// expanding templates, so this hack is restricted to nested expansions.
-			$text = "\n" . $text;
-		}
-
-		if ( is_string( $text ) && !$this->incrementIncludeSize( 'post-expand', strlen( $text ) ) ) {
-			# Error, oversize inclusion
-			if ( $titleText !== false ) {
-				# Make a working, properly escaped link if possible (T25588)
-				$text = "[[:$titleText]]";
-			} else {
-				# This will probably not be a working link, but at least it may
-				# provide some hint of where the problem is
-				$originalTitle = preg_replace( '/^:/', '', $originalTitle );
-				$text = "[[:$originalTitle]]";
-			}
-			$text .= $this->insertStripItem( '<!-- WARNING: template omitted, '
-				. 'post-expand include size too large -->' );
-			$this->limitationWarn( 'post-expand-template-inclusion' );
-		}
-
-		if ( $isLocalObj ) {
-			$ret = [ 'object' => $text ];
-		} else {
-			$ret = [ 'text' => $text ];
-		}
-
-		return $ret;
+		return [ 'text' => $text ];
 	}
 
 	/**
@@ -4301,17 +3993,8 @@ class Parser {
 	 * @return string
 	 */
 	private function finalizeHeadings( string $text, string $origText, bool $isMain = true ): string {
-		# Inhibit editsection links if requested in the page
-		if ( isset( $this->mDoubleUnderscores['noeditsection'] ) ) {
-			$maybeShowEditLink = false;
-		} else {
-			$maybeShowEditLink = true; /* Actual presence will depend on post-cache transforms */
-		}
+		$maybeShowEditLink = !isset( $this->mDoubleUnderscores['noeditsection'] );
 
-		# Get all headlines for numbering them and adding funky stuff like [edit]
-		# links - this is for later, but we need the number of headlines right now
-		# NOTE: white space in headings have been trimmed in handleHeadings. They shouldn't
-		# be trimmed here since whitespace in HTML headings is significant.
 		$matches = [];
 		$numMatches = preg_match_all(
 			'/<H(?P<level>[1-6])(?P<attrib>.*?>)(?P<header>[\s\S]*?)<\/H[1-6] *>/i',
@@ -4319,25 +4002,15 @@ class Parser {
 			$matches
 		);
 
-		# if there are fewer than 4 headlines in the article, do not show TOC
-		# unless it's been explicitly enabled.
 		$enoughToc = $this->mShowToc &&
 			( ( $numMatches >= 4 ) || $this->mForceTocPosition );
 
-		# Allow user to stipulate that a page should have a "new section"
-		# link added via __NEWSECTIONLINK__
 		if ( isset( $this->mDoubleUnderscores['newsectionlink'] ) ) {
 			$this->mOutput->setNewSection( true );
 		}
-
-		# Allow user to remove the "new section"
-		# link via __NONEWSECTIONLINK__
 		if ( isset( $this->mDoubleUnderscores['nonewsectionlink'] ) ) {
 			$this->mOutput->setHideNewSection( true );
 		}
-
-		# if the string __FORCETOC__ (not case-sensitive) occurs in the HTML,
-		# override above conditions and always show TOC above first header
 		if ( isset( $this->mDoubleUnderscores['forcetoc'] ) ) {
 			$this->mShowToc = true;
 			$enoughToc = true;
@@ -4347,15 +4020,12 @@ class Parser {
 			return $text;
 		}
 
-		# headline counter
+		$tocData = new TOCData();
+		$refers = [];
+		$head = [];
 		$headlineCount = 0;
 		$haveTocEntries = false;
-
-		# Ugh .. the TOC should have neat indentation levels which can be
-		# passed to the skin functions. These are determined here
-		$head = [];
 		$level = 0;
-		$tocData = new TOCData();
 		$baseTitleText = $this->getTitle()->getPrefixedDBkey();
 		$oldType = $this->mOutputType;
 		$this->setOutputType( self::OT_WIKI );
@@ -4363,179 +4033,188 @@ class Parser {
 		$root = $this->preprocessToDom( $origText );
 		$node = $root->getFirstChild();
 		$cpOffset = 0;
-		$refers = [];
-
 		$maxTocLevel = $this->svcOptions->get( MainConfigNames::MaxTocLevel );
 		$domDocument = DOMCompat::newDocument();
+
 		foreach ( $matches[3] as $headline ) {
-			// $headline is half-parsed HTML
-			$isTemplate = false;
-			$titleText = false;
-			$sectionIndex = false;
-			if ( preg_match( self::HEADLINE_MARKER_REGEX, $headline, $markerMatches ) ) {
-				$serial = (int)$markerMatches[1];
-				[ $titleText, $sectionIndex ] = $this->mHeadings[$serial];
-				$isTemplate = ( $titleText != $baseTitleText );
-				$headline = ltrim( substr( $headline, strlen( $markerMatches[0] ) ) );
-			}
-
-			$sectionMetadata = SectionMetadata::fromLegacy( [
-				"fromtitle" => $titleText ?: null,
-				"index" => $sectionIndex === false
-					? '' : ( ( $isTemplate ? 'T-' : '' ) . $sectionIndex )
-			] );
-			$tocData->addSection( $sectionMetadata );
-
-			$oldLevel = $level;
-			$level = (int)$matches[1][$headlineCount];
-			$tocData->processHeading( $oldLevel, $level, $sectionMetadata );
-
-			if ( $tocData->getCurrentTOCLevel() < $maxTocLevel ) {
-				$haveTocEntries = true;
-			}
-
-			# Remove link placeholders by the link text.
-			#     <!--LINK number-->
-			# turns into
-			#     link text with suffix
-			# Do this before unstrip since link text can contain strip markers
-			$fullyParsedHeadline = $this->replaceLinkHoldersText( $headline );
-
-			# Avoid insertion of weird stuff like <math> by expanding the relevant sections
-			$fullyParsedHeadline = $this->mStripState->unstripBoth( $fullyParsedHeadline );
-
-			// Run Tidy to convert wikitext entities to HTML entities (T355386),
-			// conveniently also giving us a way to handle French spaces (T324763)
-			$fullyParsedHeadline = $this->tidy->tidy( $fullyParsedHeadline, Sanitizer::armorFrenchSpaces( ... ) );
-
-			// Wrap the safe headline to parse the heading attributes
-			// Literal HTML tags should be sanitized at this point
-			// cleanUpTocLine will strip the headline tag
-			$wrappedHeadline = "<h$level" . $matches['attrib'][$headlineCount] . $fullyParsedHeadline . "</h$level>";
-
-			// Parse the heading contents as HTML. This makes it easier to strip out some HTML tags,
-			// and ensures that we generate balanced HTML at the end (T218330).
-			$headlineDom = DOMUtils::parseHTMLToFragment( $domDocument, $wrappedHeadline );
-
-			// Extract a user defined id on the heading
-			// A heading is expected as the first child and could be asserted
-			$h = $headlineDom->firstChild;
-			$headingId = ( $h instanceof Element && DOMUtils::isHeading( $h ) ) ?
-				DOMCompat::getAttribute( $h, 'id' ) : null;
-
-			$this->cleanUpTocLine( $headlineDom );
-
-			// Serialize back to HTML
-			// $tocline is for the TOC display, fully-parsed HTML with some tags removed
-			$tocline = trim( DOMUtils::getFragmentInnerHTML( $headlineDom ) );
-
-			// $headlineText is for the "Edit section: $1" tooltip, plain text
-			$headlineText = trim( $headlineDom->textContent );
-
-			if ( $headingId === null || $headingId === '' ) {
-				$headingId = Sanitizer::normalizeSectionNameWhitespace( $headlineText );
-				$headingId = self::normalizeSectionName( $headingId );
-			}
-
-			# Create the anchor for linking from the TOC to the section
-			$fallbackAnchor = Sanitizer::escapeIdForAttribute( $headingId, Sanitizer::ID_FALLBACK );
-			$linkAnchor = Sanitizer::escapeIdForLink( $headingId );
-			$anchor = Sanitizer::escapeIdForAttribute( $headingId, Sanitizer::ID_PRIMARY );
-			if ( $fallbackAnchor === $anchor ) {
-				# No reason to have both (in fact, we can't)
-				$fallbackAnchor = false;
-			}
-
-			# HTML IDs must be case-insensitively unique for IE compatibility (T12721).
-			$arrayKey = strtolower( $anchor );
-			if ( $fallbackAnchor === false ) {
-				$fallbackArrayKey = false;
-			} else {
-				$fallbackArrayKey = strtolower( $fallbackAnchor );
-			}
-
-			if ( isset( $refers[$arrayKey] ) ) {
-				for ( $i = 2; isset( $refers["{$arrayKey}_$i"] ); ++$i );
-				$anchor .= "_$i";
-				$linkAnchor .= "_$i";
-				$refers["{$arrayKey}_$i"] = true;
-			} else {
-				$refers[$arrayKey] = true;
-			}
-			if ( $fallbackAnchor !== false && isset( $refers[$fallbackArrayKey] ) ) {
-				for ( $i = 2; isset( $refers["{$fallbackArrayKey}_$i"] ); ++$i );
-				$fallbackAnchor .= "_$i";
-				$refers["{$fallbackArrayKey}_$i"] = true;
-			} else {
-				$refers[$fallbackArrayKey] = true;
-			}
-
-			# Add the section to the section tree
-			# Find the DOM node for this header
-			$noOffset = ( $isTemplate || $sectionIndex === false );
-			while ( $node && !$noOffset ) {
-				if ( $node->getName() === 'h' ) {
-					$bits = $node->splitHeading();
-					if ( $bits['i'] == $sectionIndex ) {
-						break;
-					}
-				}
-				$cpOffset += mb_strlen(
-					$this->mStripState->unstripBoth(
-						$frame->expand( $node, PPFrame::RECOVER_ORIG )
-					)
-				);
-				$node = $node->getNextSibling();
-			}
-			$sectionMetadata->line = $tocline;
-			$sectionMetadata->codepointOffset = ( $noOffset ? null : $cpOffset );
-			$sectionMetadata->anchor = $anchor;
-			$sectionMetadata->linkAnchor = $linkAnchor;
-
-			if ( $maybeShowEditLink && $sectionIndex !== false ) {
-				// Output edit section links as markers with styles that can be customized by skins
-				if ( $isTemplate ) {
-					# Put a T flag in the section identifier, to indicate to extractSections()
-					# that sections inside <includeonly> should be counted.
-					$editsectionPage = $titleText;
-					$editsectionSection = "T-$sectionIndex";
-				} else {
-					$editsectionPage = $this->getTitle()->getPrefixedText();
-					$editsectionSection = $sectionIndex;
-				}
-				// Construct a pseudo-HTML tag as a placeholder for the section edit link. It is replaced in
-				// MediaWiki\OutputTransform\Stages\HandleSectionLinks with the real link.
-				//
-				// Any HTML markup in the input has already been escaped,
-				// so we don't have to worry about a user trying to input one of these markers directly.
-				//
-				// We put the page and section in attributes to stop the language converter from
-				// converting them, but put the headline hint in tag content
-				// because it is supposed to be able to convert that.
-				$editlink = '<mw:editsection page="' . htmlspecialchars( $editsectionPage, ENT_COMPAT );
-				$editlink .= '" section="' . htmlspecialchars( $editsectionSection, ENT_COMPAT ) . '"';
-				$editlink .= '>' . htmlspecialchars( $headlineText ) . '</mw:editsection>';
-			} else {
-				$editlink = '';
-			}
-			// Reconstruct the original <h#> tag with added attributes. It is replaced in
-			// MediaWiki\OutputTransform\Stages\HandleSectionLinks to add anchors and stuff.
-			//
-			// data-mw-... attributes are forbidden in Sanitizer::isReservedDataAttribute(),
-			// so we don't have to worry about a user trying to input one of these markers directly.
-			//
-			// We put the anchors in attributes to stop the language converter from converting them.
-			$head[$headlineCount] = "<h$level" . Html::expandAttributes( [
-				'data-mw-anchor' => $anchor,
-				'data-mw-fallback-anchor' => $fallbackAnchor,
-			] ) . $matches['attrib'][$headlineCount] . $headline . $editlink . "</h$level>";
-
-			$headlineCount++;
+			$result = $this->finalizeSingleHeading(
+				$headline, $matches, $headlineCount, $tocData,
+				$refers, $baseTitleText, $node, $cpOffset,
+				$maxTocLevel, $domDocument, $frame,
+				$maybeShowEditLink, $level
+			);
+			$head[] = $result['headHtml'];
+			$headlineCount = $result['headlineCount'];
+			$level = $result['level'];
+			$haveTocEntries = $haveTocEntries || $result['hasTocEntry'];
 		}
 
 		$this->setOutputType( $oldType );
 
-		# Never ever show TOC if no headers (or suppressed)
+		return $this->finalizeHeadingToc(
+			$text, $tocData, $head, $headlineCount,
+			$haveTocEntries, $enoughToc, $isMain
+		);
+	}
+
+	/**
+	 * Process a single heading entry, building its HTML and metadata.
+	 *
+	 * @param string $headline Raw heading HTML
+	 * @param array $matches All heading regex matches
+	 * @param int $headlineCount Current heading index
+	 * @param TOCData $tocData TOC data collector
+	 * @param array &$refers Reference tracking for unique anchors
+	 * @param string $baseTitleText Base page title text
+	 * @param PPNode &$node Current preprocessor node
+	 * @param int &$cpOffset Character offset for section mapping
+	 * @param int $maxTocLevel Maximum TOC depth
+	 * @param \DOMDocument $domDocument DOM document for parsing
+	 * @param PPFrame $frame Preprocessor frame
+	 * @param bool $maybeShowEditLink Whether edit links may be shown
+	 * @param int $level Current heading level
+	 * @return array{headHtml:string,headlineCount:int,level:int,hasTocEntry:bool}
+	 */
+	private function finalizeSingleHeading(
+		string $headline, array $matches, int $headlineCount,
+		TOCData $tocData, array &$refers, string $baseTitleText,
+		&$node, int &$cpOffset, int $maxTocLevel,
+		\DOMDocument $domDocument, PPFrame $frame,
+		bool $maybeShowEditLink, int $level
+	): array {
+		$isTemplate = false;
+		$titleText = false;
+		$sectionIndex = false;
+		if ( preg_match( self::HEADLINE_MARKER_REGEX, $headline, $markerMatches ) ) {
+			$serial = (int)$markerMatches[1];
+			[ $titleText, $sectionIndex ] = $this->mHeadings[$serial];
+			$isTemplate = ( $titleText != $baseTitleText );
+			$headline = ltrim( substr( $headline, strlen( $markerMatches[0] ) ) );
+		}
+
+		$sectionMetadata = SectionMetadata::fromLegacy( [
+			"fromtitle" => $titleText ?: null,
+			"index" => $sectionIndex === false
+				? '' : ( ( $isTemplate ? 'T-' : '' ) . $sectionIndex )
+		] );
+		$tocData->addSection( $sectionMetadata );
+
+		$oldLevel = $level;
+		$level = (int)$matches[1][$headlineCount];
+		$tocData->processHeading( $oldLevel, $level, $sectionMetadata );
+
+		$hasTocEntry = $tocData->getCurrentTOCLevel() < $maxTocLevel;
+
+		$fullyParsedHeadline = $this->replaceLinkHoldersText( $headline );
+		$fullyParsedHeadline = $this->mStripState->unstripBoth( $fullyParsedHeadline );
+		$fullyParsedHeadline = $this->tidy->tidy( $fullyParsedHeadline, Sanitizer::armorFrenchSpaces( ... ) );
+
+		$wrappedHeadline = "<h$level" . $matches['attrib'][$headlineCount]
+			. $fullyParsedHeadline . "</h$level>";
+		$headlineDom = DOMUtils::parseHTMLToFragment( $domDocument, $wrappedHeadline );
+
+		$h = $headlineDom->firstChild;
+		$headingId = ( $h instanceof Element && DOMUtils::isHeading( $h ) ) ?
+			DOMCompat::getAttribute( $h, 'id' ) : null;
+
+		$this->cleanUpTocLine( $headlineDom );
+		$tocline = trim( DOMUtils::getFragmentInnerHTML( $headlineDom ) );
+		$headlineText = trim( $headlineDom->textContent );
+
+		if ( $headingId === null || $headingId === '' ) {
+			$headingId = Sanitizer::normalizeSectionNameWhitespace( $headlineText );
+			$headingId = self::normalizeSectionName( $headingId );
+		}
+
+		$fallbackAnchor = Sanitizer::escapeIdForAttribute( $headingId, Sanitizer::ID_FALLBACK );
+		$linkAnchor = Sanitizer::escapeIdForLink( $headingId );
+		$anchor = Sanitizer::escapeIdForAttribute( $headingId, Sanitizer::ID_PRIMARY );
+		if ( $fallbackAnchor === $anchor ) {
+			$fallbackAnchor = false;
+		}
+
+		$arrayKey = strtolower( $anchor );
+		$fallbackArrayKey = ( $fallbackAnchor === false ) ? false : strtolower( $fallbackAnchor );
+
+		if ( isset( $refers[$arrayKey] ) ) {
+			for ( $i = 2; isset( $refers["{$arrayKey}_$i"] ); ++$i );
+			$anchor .= "_$i";
+			$linkAnchor .= "_$i";
+			$refers["{$arrayKey}_$i"] = true;
+		} else {
+			$refers[$arrayKey] = true;
+		}
+		if ( $fallbackAnchor !== false && isset( $refers[$fallbackArrayKey] ) ) {
+			for ( $i = 2; isset( $refers["{$fallbackArrayKey}_$i"] ); ++$i );
+			$fallbackAnchor .= "_$i";
+			$refers["{$fallbackArrayKey}_$i"] = true;
+		} else {
+			$refers[$fallbackArrayKey] = true;
+		}
+
+		$noOffset = ( $isTemplate || $sectionIndex === false );
+		while ( $node && !$noOffset ) {
+			if ( $node->getName() === 'h' ) {
+				$bits = $node->splitHeading();
+				if ( $bits['i'] == $sectionIndex ) {
+					break;
+				}
+			}
+			$cpOffset += mb_strlen(
+				$this->mStripState->unstripBoth(
+					$frame->expand( $node, PPFrame::RECOVER_ORIG )
+				)
+			);
+			$node = $node->getNextSibling();
+		}
+		$sectionMetadata->line = $tocline;
+		$sectionMetadata->codepointOffset = ( $noOffset ? null : $cpOffset );
+		$sectionMetadata->anchor = $anchor;
+		$sectionMetadata->linkAnchor = $linkAnchor;
+
+		$editlink = '';
+		if ( $maybeShowEditLink && $sectionIndex !== false ) {
+			if ( $isTemplate ) {
+				$editsectionPage = $titleText;
+				$editsectionSection = "T-$sectionIndex";
+			} else {
+				$editsectionPage = $this->getTitle()->getPrefixedText();
+				$editsectionSection = $sectionIndex;
+			}
+			$editlink = '<mw:editsection page="' . htmlspecialchars( $editsectionPage, ENT_COMPAT )
+				. '" section="' . htmlspecialchars( $editsectionSection, ENT_COMPAT ) . '"'
+				. '>' . htmlspecialchars( $headlineText ) . '</mw:editsection>';
+		}
+
+		$headHtml = "<h$level" . Html::expandAttributes( [
+			'data-mw-anchor' => $anchor,
+			'data-mw-fallback-anchor' => $fallbackAnchor,
+		] ) . $matches['attrib'][$headlineCount] . $headline . $editlink . "</h$level>";
+
+		return [
+			'headHtml' => $headHtml,
+			'headlineCount' => $headlineCount + 1,
+			'level' => $level,
+			'hasTocEntry' => $hasTocEntry,
+		];
+	}
+
+	/**
+	 * Finalize TOC output flags and assemble heading sections.
+	 *
+	 * @param string $text Original text with heading placeholders
+	 * @param TOCData $tocData Collected TOC data
+	 * @param string[] $head Reconstructed heading HTML
+	 * @param int $headlineCount Number of headings
+	 * @param bool $haveTocEntries Whether TOC has entries
+	 * @param bool $enoughToc Whether there are enough headings for TOC
+	 * @param bool $isMain Whether this is the main parse
+	 * @return string
+	 */
+	private function finalizeHeadingToc(
+		string $text, TOCData $tocData, array $head, int $headlineCount,
+		bool $haveTocEntries, bool $enoughToc, bool $isMain
+	): string {
 		$suppressToc = $this->mOptions->getSuppressTOC();
 		if ( !$haveTocEntries ) {
 			$enoughToc = false;
@@ -4543,18 +4222,8 @@ class Parser {
 		$addTOCPlaceholder = false;
 
 		if ( $isMain && !$suppressToc ) {
-			// We generally output the section information via the API
-			// even if there isn't "enough" of a ToC to merit showing
-			// it -- but the "suppress TOC" parser option is set when
-			// any sections that might be found aren't "really there"
-			// (ie, JavaScript content that might have spurious === or
-			// <h2>: T307691) so we will *not* set section information
-			// in that case.
 			$this->mOutput->setTOCData( $tocData );
 
-			// T294950: Record a suggestion that the TOC should be shown.
-			// Skins are free to ignore this suggestion and implement their
-			// own criteria for showing/suppressing TOC (T318186).
 			if ( $enoughToc ) {
 				$this->mOutput->setOutputFlag( ParserOutputFlags::SHOW_TOC );
 				if ( !$this->mForceTocPosition ) {
@@ -4562,37 +4231,24 @@ class Parser {
 				}
 			}
 
-			// If __NOTOC__ is used on the page (and not overridden by
-			// __TOC__ or __FORCETOC__) set the NO_TOC flag to tell
-			// the skin that although the section information is
-			// valid, it should perhaps not be presented as a Table Of
-			// Contents.
 			if ( !$this->mShowToc ) {
 				$this->mOutput->setOutputFlag( ParserOutputFlags::NO_TOC );
 			}
 		}
 
-		# split up and insert constructed headlines
 		$blocks = preg_split( '/<h[1-6]\b[^>]*>.*?<\/h[1-6]>/is', $text );
-		$i = 0;
-
-		// build an array of document sections
 		$sections = [];
+		$i = 0;
 		foreach ( $blocks as $block ) {
-			// $head is zero-based, sections aren't.
 			if ( empty( $head[$i - 1] ) ) {
 				$sections[$i] = $block;
 			} else {
 				$sections[$i] = $head[$i - 1] . $block;
 			}
-
 			$i++;
 		}
 
 		if ( $addTOCPlaceholder ) {
-			// append the TOC at the beginning
-			// Top anchor now in skin
-			// @phan-suppress-next-line PhanTypePossiblyInvalidDimOffset At least one element when enoughToc is true
 			$sections[0] .= self::TOC_PLACEHOLDER . "\n";
 		}
 
@@ -6534,6 +6190,517 @@ class Parser {
 		} else {
 			return substr( $text, $posStart, $posEnd - $posStart );
 		}
+	}
+
+	/**
+	 * Handle SUBST/SAFESUBST prefix in brace substitution.
+	 *
+	 * @param PPFrame $frame
+	 * @param string &$part1 The title part (modified in place)
+	 * @param string $titleWithSpaces Original expanded title
+	 * @param PPNode_Hash_Array $args Template arguments
+	 * @param bool &$found Whether substitution was found
+	 * @param string &$text Result text
+	 * @param bool &$isLocalObj Whether result is local DOM object
+	 */
+	private function handleBraceSubst(
+		PPFrame $frame,
+		string &$part1,
+		string $titleWithSpaces,
+		$args,
+		bool &$found,
+		string &$text,
+		bool &$isLocalObj
+	): void {
+		$substMatch = $this->mSubstWords->matchStartAndRemove( $part1 );
+		$part1 = trim( $part1 );
+
+		if ( $this->ot['wiki'] ) {
+			$literal = ( $substMatch === false );
+		} else {
+			$literal = ( $substMatch === 'subst' );
+		}
+
+		if ( $literal ) {
+			$text = $frame->virtualBracketedImplode( '{{', '|', '}}', $titleWithSpaces, $args );
+			$isLocalObj = true;
+			$found = true;
+		}
+	}
+
+	/**
+	 * Handle magic variable expansion in brace substitution.
+	 *
+	 * @param string $part1 The title part to match
+	 * @param bool &$found Whether a variable was found
+	 * @param string &$text Result text
+	 * @param PPFrame $frame Current frame
+	 */
+	private function handleBraceVariable(
+		string $part1,
+		bool &$found,
+		string &$text,
+		PPFrame $frame
+	): void {
+		$id = $this->mVariables->matchStartToEnd( $part1 );
+		if ( $id !== false ) {
+			if ( str_contains( $part1, ':' ) ) {
+				wfDeprecatedMsg(
+					'Registering a magic variable with a name including a colon',
+					'1.39', false, false
+				);
+			}
+			$text = $this->expandMagicVariable( $id, $frame );
+			$found = true;
+		}
+	}
+
+	/**
+	 * Handle MSG, MSGNW, and RAW prefixes in brace substitution.
+	 *
+	 * @param string &$part1 The title part (modified in place)
+	 * @param bool &$nowiki Whether to escape wiki markup
+	 * @param bool &$forceRawInterwiki Whether to force raw interwiki transclusion
+	 */
+	private function handleBraceMsgPrefixes(
+		string &$part1,
+		bool &$nowiki,
+		bool &$forceRawInterwiki
+	): void {
+		$mwMsgnw = $this->magicWordFactory->get( 'msgnw' );
+		if ( $mwMsgnw->matchStartAndRemove( $part1 ) ) {
+			$nowiki = true;
+		} else {
+			$this->magicWordFactory->get( 'msg' )->matchStartAndRemove( $part1 );
+		}
+
+		$mwRaw = $this->magicWordFactory->get( 'raw' );
+		if ( $mwRaw->matchStartAndRemove( $part1 ) ) {
+			$forceRawInterwiki = true;
+		}
+	}
+
+	/**
+	 * Handle parser function calls in brace substitution (e.g. {{#if:...}}).
+	 *
+	 * @param array $piece The brace piece from preprocessor
+	 * @param PPFrame $frame Current frame
+	 * @param string $part1 The title part
+	 * @param PPNode_Hash_Array $args Function arguments
+	 * @param bool &$found Whether a parser function matched
+	 * @param string &$text Result text
+	 * @param array &$resultMeta Metadata from the parser function call
+	 * @param bool $isParsoid Whether running in Parsoid mode
+	 */
+	private function handleBraceParserFunction(
+		array $piece,
+		PPFrame $frame,
+		string $part1,
+		$args,
+		bool &$found,
+		string &$text,
+		array &$resultMeta,
+		bool $isParsoid
+	): void {
+		if ( !preg_match( '/[:：]/u', $part1, $colonMatches, PREG_OFFSET_CAPTURE ) ) {
+			return;
+		}
+
+		[ $colonStr, $colonPos ] = $colonMatches[0];
+		$func = substr( $part1, 0, $colonPos );
+		$funcArgs = [ trim( substr( $part1, $colonPos + strlen( $colonStr ) ) ) ];
+		$argsLength = $args->getLength();
+		for ( $i = 0; $i < $argsLength; $i++ ) {
+			$funcArgs[] = $args->item( $i );
+		}
+
+		$result = $this->callParserFunction(
+			$frame, $func, $funcArgs, $isParsoid && $piece['lineStart']
+		);
+
+		if ( isset( $result['title'] ) ) {
+			$resultMeta['title'] = $result['title'];
+		}
+		if ( isset( $result['found'] ) ) {
+			$found = $result['found'];
+		}
+		if ( array_key_exists( 'text', $result ) ) {
+			$text = $result['text'];
+		}
+		foreach ( [ 'nowiki', 'isHTML', 'isRawHTML', 'forceRawInterwiki', 'isChildObj', 'isLocalObj' ] as $key ) {
+			if ( isset( $result[$key] ) ) {
+				$resultMeta[$key] = $result[$key];
+			}
+		}
+	}
+
+	/**
+	 * Resolve a template title and perform loop/recursion checks.
+	 *
+	 * @param string $part1 The unresolved title part
+	 * @param PPFrame $frame Current frame
+	 * @param string $originalTitle Original title text
+	 * @param Title|false &$title Resolved title object
+	 * @param string|false &$titleText Prefixed title text (prefixed DB key)
+	 * @param bool &$found Whether template was resolved
+	 * @param string &$text Error text if resolution failed
+	 */
+	private function handleBraceTemplateResolution(
+		string $part1,
+		PPFrame $frame,
+		string $originalTitle,
+		&$title,
+		&$titleText,
+		bool &$found,
+		string &$text
+	): void {
+		$ns = NS_TEMPLATE;
+		$subpage = '';
+		$relative = Linker::normalizeSubpageLink(
+			$this->getTitle(), $part1, $subpage
+		);
+		if ( $part1 !== $relative ) {
+			$part1 = $relative;
+			$ns = $this->getTitle()->getNamespace();
+		}
+		$title = Title::newFromText( $part1, $ns );
+		if ( !$title ) {
+			return;
+		}
+
+		$titleText = $title->getPrefixedText();
+		if ( $this->getTargetLanguageConverter()->hasVariants() && $title->getArticleID() == 0 ) {
+			$this->getTargetLanguageConverter()->findVariantLink( $part1, $title, true );
+		}
+
+		$limit = $this->mOptions->getMaxTemplateDepth();
+		if ( $frame->depth >= $limit ) {
+			$found = true;
+			$text = '<span class="error">'
+				. wfMessage( 'parser-template-recursion-depth-warning' )
+					->numParams( $limit )->inContentLanguage()->text()
+				. '</span>';
+		}
+	}
+
+	/**
+	 * Load template content from the database (or handle special pages/interwiki).
+	 *
+	 * @param PPFrame $frame Current frame
+	 * @param Title $title Template title
+	 * @param string|false $titleText Prefixed title text
+	 * @param string $originalTitle Original title text
+	 * @param PPNode_Hash_Array $args Template arguments
+	 * @param bool &$found Whether template content was loaded
+	 * @param string &$text Result text
+	 * @param array &$resultMeta Metadata flags (isHTML, isChildObj, etc.)
+	 * @param bool $isParsoid Whether running in Parsoid mode
+	 * @param bool &$sawDeprecatedTemplateEquals Whether deprecated {{=}} was used
+	 * @param ScopedCallback|null &$profileSection Profiling section
+	 */
+	private function handleBraceTemplateLoading(
+		PPFrame $frame,
+		Title $title,
+		$titleText,
+		string $originalTitle,
+		$args,
+		bool &$found,
+		string &$text,
+		array &$resultMeta,
+		bool $isParsoid,
+		bool &$sawDeprecatedTemplateEquals,
+		?ScopedCallback &$profileSection
+	): void {
+		$profileSection = $this->mProfiler->scopedProfileIn( $title->getPrefixedDBkey() );
+
+		if ( !$title->isExternal() ) {
+			$this->handleBraceLocalTemplate(
+				$frame, $title, $titleText, $originalTitle, $args,
+				$found, $text, $resultMeta, $isParsoid, $sawDeprecatedTemplateEquals
+			);
+		} elseif ( $title->isTrans() ) {
+			$this->handleBraceInterwikiTemplate(
+				$frame, $title, $args,
+				$found, $text, $resultMeta, $isParsoid
+			);
+		}
+
+		$this->handleBraceLoopCheck( $frame, $title, $titleText, $found, $text );
+	}
+
+	/**
+	 * Load a local template (non-interwiki) from the database.
+	 *
+	 * @param PPFrame $frame Current frame
+	 * @param Title $title Template title
+	 * @param string|false $titleText Prefixed title text
+	 * @param string $originalTitle Original title text
+	 * @param PPNode_Hash_Array $args Template arguments
+	 * @param bool &$found Whether template was found
+	 * @param string &$text Result text
+	 * @param array &$resultMeta Metadata flags
+	 * @param bool $isParsoid Parsoid mode flag
+	 * @param bool &$sawDeprecatedTemplateEquals Whether {{=}} was used
+	 */
+	private function handleBraceLocalTemplate(
+		PPFrame $frame,
+		Title $title,
+		$titleText,
+		string $originalTitle,
+		$args,
+		bool &$found,
+		string &$text,
+		array &$resultMeta,
+		bool $isParsoid,
+		bool &$sawDeprecatedTemplateEquals
+	): void {
+		if ( $title->isSpecialPage()
+			&& $this->mOptions->getAllowSpecialInclusion()
+			&& ( $this->ot['html'] || ( $this->useParsoidFragments && $this->ot['pre'] ) )
+		) {
+			$this->handleBraceSpecialPage( $frame, $title, $args, $found, $text, $resultMeta );
+			return;
+		}
+
+		if ( $this->nsInfo->isNonincludable( $title->getNamespace() ) ) {
+			$this->logger->debug(
+				__METHOD__ . ": template inclusion denied for " . $title->getPrefixedDBkey()
+			);
+			return;
+		}
+
+		[ $domText, $title ] = $this->getTemplateDom( $title, $isParsoid && $frame->depth > 0 );
+		if ( $domText !== false ) {
+			$found = true;
+			$resultMeta['isChildObj'] = true;
+			$text = $domText;
+			if (
+				$title->getNamespace() === NS_TEMPLATE &&
+				$title->getDBkey() === '=' &&
+				$originalTitle === '='
+			) {
+				$sawDeprecatedTemplateEquals = true;
+			}
+		}
+
+		if ( !$found && ( $this->ot['html'] || $this->ot['pre'] ) ) {
+			$text = "[[:$titleText]]";
+			$found = true;
+		}
+	}
+
+	/**
+	 * Handle special page inclusion.
+	 *
+	 * @param PPFrame $frame Current frame
+	 * @param Title $title Special page title
+	 * @param PPNode_Hash_Array $args Arguments
+	 * @param bool &$found Whether special page was executed
+	 * @param string &$text Result HTML
+	 * @param array &$resultMeta Metadata flags
+	 */
+	private function handleBraceSpecialPage(
+		PPFrame $frame,
+		Title $title,
+		$args,
+		bool &$found,
+		string &$text,
+		array &$resultMeta
+	): void {
+		$specialPage = $this->specialPageFactory->getPage( $title->getDBkey() );
+		$pageArgs = [];
+		$argsLength = $args->getLength();
+		for ( $i = 0; $i < $argsLength; $i++ ) {
+			$bits = $args->item( $i )->splitArg();
+			if ( strval( $bits['index'] ) === '' ) {
+				$name = trim( $frame->expand( $bits['name'], PPFrame::STRIP_COMMENTS ) );
+				$value = trim( $frame->expand( $bits['value'] ) );
+				$pageArgs[$name] = $value;
+			}
+		}
+
+		if ( !$this->incrementExpensiveFunctionCount() ) {
+			return;
+		}
+
+		$context = new RequestContext;
+		$context->setTitle( $title );
+		$context->setRequest( new FauxRequest( $pageArgs ) );
+		if ( $specialPage && $specialPage->maxIncludeCacheTime() === 0 ) {
+			$context->setUser( $this->userFactory->newFromUserIdentity( $this->getUserIdentity() ) );
+		} else {
+			$context->setUser( User::newFromName( '127.0.0.1', false ) );
+		}
+		$context->setLanguage( $this->mOptions->getUserLangObj() );
+		$ret = $this->specialPageFactory->capturePath( $title, $context, $this->getLinkRenderer() );
+		if ( $ret ) {
+			$text = $context->getOutput()->getHTML();
+			$this->mOutput->addOutputPageMetadata( $context->getOutput() );
+			$found = true;
+			$resultMeta['isHTML'] = true;
+			if ( $specialPage && $specialPage->maxIncludeCacheTime() !== false ) {
+				$this->mOutput->updateRuntimeAdaptiveExpiry(
+					$specialPage->maxIncludeCacheTime()
+				);
+			}
+		}
+	}
+
+	/**
+	 * Handle interwiki template transclusion.
+	 *
+	 * @param PPFrame $frame Current frame
+	 * @param Title $title Interwiki title
+	 * @param PPNode_Hash_Array $args Arguments
+	 * @param bool &$found Whether transclusion succeeded
+	 * @param string &$text Result text
+	 * @param array &$resultMeta Metadata flags
+	 * @param bool $isParsoid Parsoid mode flag
+	 */
+	private function handleBraceInterwikiTemplate(
+		PPFrame $frame,
+		Title $title,
+		$args,
+		bool &$found,
+		string &$text,
+		array &$resultMeta,
+		bool $isParsoid
+	): void {
+		if ( $this->ot['html'] && !( $resultMeta['forceRawInterwiki'] ?? false ) ) {
+			$text = $this->interwikiTransclude( $title, 'render' );
+			$resultMeta['isHTML'] = true;
+		} else {
+			$text = $this->interwikiTransclude( $title, 'raw' );
+			$sol = $isParsoid ? Preprocessor::START_IN_SOL_STATE : 0;
+			$text = $this->preprocessToDom( $text, Preprocessor::DOM_FOR_INCLUSION | $sol );
+			$resultMeta['isChildObj'] = true;
+		}
+		$found = true;
+	}
+
+	/**
+	 * Check for infinite template loop.
+	 *
+	 * @param PPFrame $frame Current frame
+	 * @param Title|false $title Template title
+	 * @param string|false $titleText Title text for error message
+	 * @param bool &$found Whether loop was detected
+	 * @param string &$text Error text
+	 */
+	private function handleBraceLoopCheck(
+		PPFrame $frame,
+		$title,
+		$titleText,
+		bool &$found,
+		string &$text
+	): void {
+		if ( $found || $frame->loopCheck( $title ) ) {
+			return;
+		}
+
+		$found = true;
+		$text = '<span class="error">'
+			. wfMessage( 'parser-template-loop-warning', $titleText )->inContentLanguage()->text()
+			. '</span>';
+		$this->addTrackingCategory( 'template-loop-category' );
+		$this->mOutput->addWarningMsg(
+			'template-loop-warning',
+			wfEscapeWikiText( $titleText )
+		);
+		$this->logger->debug( __METHOD__ . ": template loop broken at '$titleText'" );
+	}
+
+	/**
+	 * Post-process the brace substitution result.
+	 *
+	 * @param PPFrame $frame Current frame
+	 * @param string &$text Result text (modified in place)
+	 * @param array $resultMeta Metadata flags
+	 * @param Title|false $title Template title
+	 * @param string|false $titleText Prefixed title text
+	 * @param ScopedCallback|null $profileSection Profiling section
+	 * @param bool $sawDeprecatedTemplateEquals Whether deprecated {{=}} was seen
+	 * @param array $piece Original brace piece
+	 * @param PPNode_Hash_Array $args Template arguments
+	 */
+	private function handleBracePostProcessing(
+		PPFrame $frame,
+		string $text,
+		array $resultMeta,
+		$title,
+		$titleText,
+		?ScopedCallback $profileSection,
+		bool $sawDeprecatedTemplateEquals,
+		array $piece,
+		$args,
+		string $originalTitle = ''
+	): array {
+		$isChildObj = $resultMeta['isChildObj'] ?? false;
+		$isLocalObj = $resultMeta['isLocalObj'] ?? false;
+		$nowiki = $resultMeta['nowiki'] ?? false;
+		$isHTML = $resultMeta['isHTML'] ?? false;
+		$isRawHTML = $resultMeta['isRawHTML'] ?? false;
+
+		if ( $isChildObj ) {
+			$newFrame = $frame->newChild( $args, $title );
+			if ( $nowiki ) {
+				$text = $newFrame->expand( $text, PPFrame::RECOVER_ORIG );
+			} elseif ( $titleText !== false && $newFrame->isEmpty() ) {
+				$text = $newFrame->cachedExpand( $titleText, $text );
+			} else {
+				$text = $newFrame->expand( $text );
+			}
+		}
+		if ( $isLocalObj && $nowiki ) {
+			$text = $frame->expand( $text, PPFrame::RECOVER_ORIG );
+			$isLocalObj = false;
+		}
+
+		if ( $profileSection ) {
+			$this->mProfiler->scopedProfileOut( $profileSection );
+		}
+
+		if (
+			$sawDeprecatedTemplateEquals &&
+			$this->mStripState->unstripBoth( $text ) !== '='
+		) {
+			$this->addTrackingCategory( 'template-equals-category' );
+			$this->mOutput->addWarningMsg( 'template-equals-warning' );
+		}
+
+		// Replace raw HTML by a placeholder
+		// Strip markers are safe because they use unique, non-injectable identifiers
+		if ( $isHTML ) {
+			$text = $this->insertStripItem( $text );
+		} elseif ( $isRawHTML ) {
+			$marker = self::MARKER_PREFIX . "-pf-"
+				. sprintf( '%08X', $this->mMarkerIndex++ ) . self::MARKER_SUFFIX;
+			$this->mStripState->addNoWiki( $marker, $text );
+			$text = $marker;
+		} elseif ( $nowiki && ( $this->ot['html'] || $this->ot['pre'] ) ) {
+			$text = wfEscapeWikiText( $text );
+		} elseif ( is_string( $text )
+			&& !$piece['lineStart']
+			&& preg_match( '/^(?:{\\||:|;|#|\*)/', $text )
+		) {
+			$text = "\n" . $text;
+		}
+
+		if ( is_string( $text ) && !$this->incrementIncludeSize( 'post-expand', strlen( $text ) ) ) {
+			if ( $titleText !== false ) {
+				$text = "[[:$titleText]]";
+			} else {
+				$strippedOriginal = preg_replace( '/^:/', '', $originalTitle );
+				$text = "[[:$strippedOriginal]]";
+			}
+			$text .= $this->insertStripItem(
+				'<!-- WARNING: template omitted, post-expand include size too large -->'
+			);
+			$this->limitationWarn( 'post-expand-template-inclusion' );
+		}
+
+		$resultMeta['isLocalObj'] = $isLocalObj;
+		return [ $text, $resultMeta ];
 	}
 
 	/**

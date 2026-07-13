@@ -441,7 +441,7 @@ class LinkFilter {
 		}
 
 		$subdomains = false;
-		if ( $bits['scheme'] === 'mailto' && strpos( $bits['host'], '@' ) ) {
+		if ( $bits['scheme'] === 'mailto' && str_contains( $bits['host'], '@' ) ) {
 			// Email address with domain and non-empty local part
 			$mailparts = explode( '@', $bits['host'], 2 );
 			$domainpart = self::indexifyHost( $mailparts[1] );
